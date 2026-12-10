@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111210">
+  <meta name="description" content="随声：听你说，随你走。逐句逐词语音跟随提词器。">
+  <title>随声 CUE — 智能提词器</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/src/style.css">
+  <script type="module" src="/src/app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="随声首页"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>随声<span class="brand-en">CUE</span></span><span class="brand-tag">把节奏交还给你</span></a>
+      <div class="header-actions"><span class="local-badge"><span></span>本机稿件</span><button id="edit-script" class="button subtle"><span aria-hidden="true">↗</span> 导入 / 编辑稿子</button><button id="help-button" class="icon-button" aria-label="使用帮助">?</button></div>
+    </header>
+
+    <main class="workspace">
+      <aside class="sidebar" aria-label="幻灯片大纲">
+        <div class="sidebar-heading"><span class="eyebrow">YOUR SCRIPT</span><span id="slide-total" class="count-badge">03</span></div>
+        <h1>每一页，都从容。</h1>
+        <p class="sidebar-subtitle" id="script-name">一份稿子，一次专注的表达。</p>
+        <nav id="slide-list" aria-label="跳转到幻灯片"></nav>
+        <button id="sample-download" class="text-button">↓ 下载 TXT 格式示例</button>
+        <div class="sidebar-note"><span class="small-icon" aria-hidden="true">✳</span><p>你停下来，稿子也等你。<br>跟着声音走，无需设置语速。</p></div>
+        <div class="sidebar-footer"><span class="tiny-dot"></span> 为你的下一次精彩表达</div>
+      </aside>
+
+      <section class="prompter" aria-label="提词区域">
+        <div class="prompter-toolbar">
+          <div class="mode-label"><span class="live-icon" aria-hidden="true">◉</span> 智能跟随 <span class="tag">逐句模式</span></div>
+          <div class="view-actions"><button id="mirror-button" class="icon-button" aria-label="水平镜像文字" title="水平镜像文字" aria-pressed="false">↔</button><button id="focus-button" class="icon-button" aria-label="切换专注模式" title="专注模式 (F)" aria-pressed="false">⛶</button></div>
+        </div>
+
+        <div class="reading-area">
+          <div class="reading-meta"><span id="slide-label">SLIDE 01 / 03</span><span id="sentence-label">第 1 / 3 句</span></div>
+          <div id="status-line" class="status-line" role="status"><span id="status-dot" class="status-dot"></span><span id="status-text">准备好了，按下开始跟读</span><span id="demo-label" class="tag" hidden>模拟演示 · 未使用麦克风</span></div>
+          <div class="sentence-frame"><span class="reading-guide" aria-hidden="true"></span><div id="sentence" class="sentence" aria-label="当前句子"></div></div>
+          <div class="reading-footnote"><span><span class="legend-dot"></span> ← 上一句 · → 下一句 · 空格开始 / 暂停</span><button id="restart-sentence" class="text-button" title="重新读当前句 (R)">↺ 重读本句</button></div>
+          <div id="transition" class="transition" role="status" hidden>
+            <div class="transition-content"><span class="transition-icon" aria-hidden="true">↗</span><span class="eyebrow">TIME TO TURN THE PAGE</span><h2 id="transition-title">请切换幻灯片</h2><p id="transition-detail"></p><div class="countdown-ring"><span id="countdown">2</span></div><p id="transition-state">倒计时后自动进入下一页稿子</p><button id="transition-now" class="button primary">已换页，立即继续 →</button></div>
+          </div>
+          <div id="completion" class="transition completion" role="status" hidden><div class="transition-content"><span class="transition-icon" aria-hidden="true">✓</span><span class="eyebrow">THAT'S A WRAP</span><h2>讲完了，做得好。</h2><p id="completion-detail">每一句，都按你的节奏。</p><button id="start-over" class="button primary">↺ 从头再来</button></div></div>
+        </div>
+
+        <div class="recognition-panel"><div class="recognition-caption"><span class="sound-bars" id="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>刚刚听到</span></div><p id="transcript">你的声音会出现在这里。</p><button id="dismiss-error" class="icon-button" aria-label="关闭提示" hidden>×</button></div>
+        <div id="error-panel" class="error-panel" role="alert" hidden></div>
+
+        <div class="transport"><div class="transport-side"><button id="prev-sentence" aria-keyshortcuts="ArrowLeft" class="icon-button nav-button" aria-label="上一句" title="上一句 (←)">←</button><span>上一句</span></div><button id="start-button" aria-keyshortcuts="Space" class="button start-button"><span id="start-icon" aria-hidden="true">●</span><span id="start-text">开始跟读</span><kbd id="start-shortcut">Space</kbd></button><div class="transport-side right"><span id="next-label">下一句</span><button id="next-sentence" aria-keyshortcuts="ArrowRight" class="icon-button nav-button" aria-label="下一句" title="下一句 (→)">→</button></div></div>
+        <div class="progress-meta"><span id="progress-label">整篇进度 0%</span><span id="elapsed">00:00</span></div><div class="progress-track" role="progressbar" aria-label="整篇阅读进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-fill"></div></div>
+        <div class="bottom-settings"><label class="setting"><span>跟随方式</span><select id="follow-mode"><option value="natural">自然表达</option><option value="literal">按稿朗读</option></select></label><label class="setting"><span>识别引擎</span><select id="engine"><option value="browser">浏览器识别</option><option value="local" disabled>本机模型准备中…</option><option value="local-accurate" disabled>本机精确 · 离线</option></select></label><label class="setting"><span>识别语言</span><select id="language"><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="zh-CN">普通话</option><option value="zh-TW">國語（台灣）</option></select></label><label class="setting"><span>换页等待</span><select id="slide-delay"><option value="2">2 秒</option><option value="1">1 秒</option></select></label><label class="setting font-setting"><span>字号</span><input id="font-size" aria-label="提词字号" type="range" min="28" max="76" step="2" value="52"><output id="font-value">52</output></label><button id="demo-button" class="text-button">▷ 看看跟随演示</button></div>
+        <p id="privacy-note" class="privacy-note">稿子保存在此浏览器。可选择本机 Whisper 离线识别或浏览器识别，请允许麦克风。</p>
+      </section>
+    </main>
+    <footer class="app-footer"><span>LESS SCROLLING. MORE PRESENCE.</span><span><kbd>←</kbd><kbd>→</kbd> 切句 <span class="footer-separator">/</span> 点击任意词，校正位置 <span class="footer-separator">/</span> <kbd>F</kbd> 专注</span></footer>
+  </div>
+
+  <dialog id="editor-dialog" class="dialog editor-dialog" aria-labelledby="editor-title"><form method="dialog" class="dialog-close-form"><button class="icon-button" aria-label="关闭编辑器">×</button></form><div class="eyebrow">MAKE IT YOURS</div><h2 id="editor-title">让你的稿子，跟上你的声音。</h2><p class="dialog-intro">导入 TXT，或直接粘贴。用独占一行的 <code>---</code> 分隔幻灯片；也可以用 <code>[slide: 标题]</code> 为每页命名。</p><label id="drop-zone" class="drop-zone" for="file-input"><span aria-hidden="true">↥</span><strong>选择 TXT 文件</strong><span>或把文件拖到这里 · UTF-8 / GB18030 / UTF-16 · 最大 2 MB</span></label><input id="file-input" type="file" accept=".txt,text/plain" hidden><div class="editor-label"><label for="script-editor">你的稿子</label><button id="load-sample" type="button" class="text-button">填入示例</button></div><textarea id="script-editor" spellcheck="false" placeholder="[slide: 开场]&#10;大家好，今天我来介绍我们的研究。&#10;&#10;---&#10;这是第二张幻灯片的第一句。"></textarea><div class="editor-bottom"><label for="custom-marker">自定义换页符号 <input id="custom-marker" placeholder="例如：>>>（可留空）" maxlength="40"></label><span id="editor-stats"></span></div><p id="editor-error" class="editor-error" role="alert" hidden></p><div class="dialog-actions"><p>应用稿子后会从第一页重新开始。</p><button id="apply-script" class="button primary" type="button">使用这份稿子 →</button></div></dialog>
+
+  <dialog id="help-dialog" class="dialog help-dialog" aria-labelledby="help-title"><form method="dialog" class="dialog-close-form"><button class="icon-button" aria-label="关闭帮助">×</button></form><div class="eyebrow">A LITTLE GUIDANCE</div><h2 id="help-title">先试读一句，再开始表达。</h2><ol class="help-steps"><li><strong>导入稿子</strong><p>TXT 使用中英文句号、问号或感叹号分句。换行可以排版；换页符号必须独占一行。</p></li><li><strong>选择你要说的语言</strong><p>按下「开始跟读」，允许麦克风，然后照着当前句子读。已读词变暗，下一个词高亮。中文按字跟随。</p></li><li><strong>读完这一页，提醒你翻页</strong><p>出现换页提示后，请自行切换 PPT / Keynote。等待 1 或 2 秒，提词器会进入下一页稿子；它不会操作你的幻灯片软件。</p></li></ol><div class="help-box"><strong>跟丢了，也不用慌。</strong><p>自然表达会结合当前句和下一句的关键词跟随，允许加入填充词、删减和部分换词。改写较多而位置未更新时，可点击词语定位，或按 R 重读本句。按 → 结束本句，在页末提示换页，在最后一句结束整篇。</p></div><div class="shortcuts"><span><kbd>Space</kbd> 开始 / 暂停</span><span><kbd>←</kbd> <kbd>→</kbd> 上 / 下一句</span><span><kbd>Shift</kbd> + <kbd>← / →</kbd> 上 / 下一页</span><span><kbd>↑</kbd> <kbd>↓</kbd> 后退 / 前进一词</span><span><kbd>R</kbd> 重读本句</span><span><kbd>F</kbd> 专注模式</span></div><p class="help-privacy">本机 Whisper 模式在你的电脑上处理音频，模型安装后无需联网；浏览器模式可能将音频发送至浏览器厂商的识别服务。两种模式均不保存录音。不同口音、背景声及中英混读可能影响准确度，无需 API Key。</p><button id="help-demo" class="button primary">▷ 用模拟语音看看效果</button></dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

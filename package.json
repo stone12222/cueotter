@@ -1,0 +1,12 @@
+{
+  "name": "cueotter",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "随声：逐句、逐词语音跟随提词器",
+  "scripts": {
+    "start": "python3 server.py",
+    "test": "node --test tests/core.test.js tests/speech.test.js tests/local-speech.test.js tests/spoken.test.js tests/natural.test.js",
+    "test:browser": "node --test tests/browser.test.js"
+  }
+}

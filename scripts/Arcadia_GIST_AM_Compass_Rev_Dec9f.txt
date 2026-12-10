@@ -1,0 +1,136 @@
+[slide: 1. Arcadia GIST, AM, and AM+Compass Correlation Analysis]
+Good Afternoon, everyone. My name is Lei Yao. I'm a co-op student from the Software/Hardware Co-Design team, based Markham Canada. My manager and mentor is Ying Zhang.
+
+Today I'd like to share my work on the correlation of three pre-silicon performance platforms for Arcadia: GIST, AM, and AM+Compass.
+
+[slide: 2. Correlate GIST, AM and AM+Compass Kernel Performance on Arcadia]
+So, what are we trying to achieve? Before silicon, we have three platforms that reports kernel performance for Arcadia. When they give different numbers for the same kernel, we want to know why.
+
+The diagram splits each platform into the graphics side, which includes the caches, and the memory side behind L2.
+
+GIST (Graphics IP Synthesizable Testbench) runs the actual graphics RTL on FPGA-based emulation hardware. Its memory model are SBM, it answers every memory request after a fix latency. AM, Architecture Model, is a C++ cycle-level simulation, with its own Data Fabric and memory-lane model. AM+Compass keeps the AM graphics models but replaces the memory side with Compass, a detailed model of the data fabric, the memory controllers and the DRAM timing. So each platform is detailed in a different place, and that's why their results can differ.
+
+For comparison we replay the same kernel on one XCC, at the same GPU clock on all three platforms.
+
+On the right each kerenls can be classfied as either bandwidth bound or compute bound. We focused on HBM bandwidth utilization for bandwidth bound and mainly XDL for compute bound. Running time comes first, as every utilization depends on it. VALU, or vector compute, are not considered here
+
+[slide: 3. Arcadia Pre-Silicon GPT-OSS-120B Kernel Test Coverage]
+For our work scenario, we use GPT-OSS-120B.
+
+The model has 36 layers that alternate between sliding-window and full attention. So if we capture one pair of layers, we get every operation that repeats through the model. We do that for three input sequence lengths: 1K, 2K and 16K. Each request generates two output tokens, so we get the prefill pass and one decode step. The input length changes the problem sizes, and it can also change which GEMM implementation runs.
+
+In the table, the orange group is the core decoder work: GEMMs, attention, expert routing and RMSNorm. For these families we test every unique kernel in the capture, at each length.
+
+The blue group is supporting work, such as KV-cache writes, sampling and elementwise kernels. Kernels in one of these families share a template, so we pick one representative per family and length. The last group runs only while the model loads, so it's out of scope.
+
+Altogether that's 83 test cases: 50 covering the eight core families, and 33 representing the eleven supporting families.
+
+[slide: 4. Kernel Running Time: How the Platforms Differ]
+Let's start with kernel running time, because every other metric divides by it.
+
+The banner gives the definition: the dispacth cycle, divided by the GPU frequency. Here's the example. 1.408 gigahertz is 1.408 billion cycles per second, so following the definition 140,800 cycles would take 100 microseconds to finish. This is the time the modeled GPU would take, not how long the emulator or the simulator ran. And since each kernel runs at the same clock everywhere, we can compare the cycle counts directly.
+
+So the real question is: which cycles does each platform count?
+
+Look at the grey strip. It's the same sequence for every kernel, on every platform, from CP start to CP end, and it has four stages. Pre-kernel processing: the CP, reads the dispatch packet and programs the registers. Kernel launch: the work is split into thread groups, and the first wave starts. The wave span: from the first wave starting to the last wave finishing. And post-kernel processing: the end-of-pipe event, which signals that the work has drained, then the cache release and the next packet. Wave spand is where the actual exactuation of the kernel being run. The other stages are considered to be CP other head.
+
+The colored bars show what each platform counts. GIST counts the wave span and adds 1,100 cycles, a fixed estimate of the CP over head, so it's the same for every kernel. AM counts from dispatch start to the end of wave spand. AM+Compass stops only when all post-kernel processing works are completed. On real hardware if we were to measure using rocprof, it will count from CP start to CP end.
+
+So even if the waves ran for exactly the same time, the three numbers would differ, because they cover different windows. The table at the bottom tells you where to read each number; it's there for reference.
+
+The part all three measure is the wave span. So to compare what the platforms model, that's the interval to use, and that's where we go next.
+
+[slide: 5. Kernel Running Time: Why the Wave Span Differs]
+So why does the wave span differ between the platforms? We found two mechanisms: memory latency, and dependent matrix instructions.
+
+Start with memory. When a wave needs data, it sends a request and waits; if it has nothing else to do, that wait goes straight into its running time.
+
+L is memory latency as we define it: the average time from when a request leaves the cache until the read data, or the write acknowledgment, comes back. T-zero is the rest of the wave span: computation, register access, instruction issue, everything that isn't waiting for those round trips. And k is how sensitive the wave span is to latency: one more unit of latency adds k cycles.
+
+The diagram shows why. The wave does some work and sends its loads: that's T-zero. Then it waits, L-read, because the next step needs that data. It works, sends the next loads, and waits again. Then it computes and stores its results, but it still can't finish: a wave isn't allowed to end until its writes are acknowledged. That's the last wait, L-write. When latency grows, every yellow box grows, and so does the wave span. Waves that run one after another each pay these waits
+
+The latency table shows how the platforms differ. GIST uses a fixed delay that we configure. In AM and AM+Compass, latency varies with load; our conditional estimates of the worst case are about 3.9 microseconds in AM and 1.9 in AM+Compass.
+
+To test the equation, we use a memory-bound kernel. First, we predict how much the wave span should shrink if AM+Compass had GIST's fixed latency. Then we rerun the same model with the latency matched to GIST and measure the drop. That's "removed by matching". At 2k We predict 3,203 and saw 4,405 cycles removed, 73 percent; at 16K, 92 percent. It isn't 100 percent because the equation is an approximation and T_0 are difference across GIST and AM+Compass
+
+Now compute. A long matrix product runs as a chain of WMMAs, each adding into the same accumulator: WMMA 1's results are saved as C1, and is used as input to WMMA 2. WMMA 2 can't start unless WMMA 1's result are usable by the time it needs it.
+
+In GIST, which runs the real graphics RTL, the second WMMA starts 11 cycles late. Our explanation comes from the RTL's timing: a WMMA result takes about 20 cycles after the instruction finishes issuing to become usable, and the next WMMA reads its accumulator a few cycles into its own execution. That works out to exactly the 11 cycles we measure, in every chain of our synthetic matrix compute only kernel.
+
+AM and AM+Compass run the dependent WMMA back to back. AM does model the dependency: WMMA 2 takes C1 from WMMA 1's entry in a result cache. But that entry counts as ready as soon as WMMA 1 issues, although its result is scheduled to arrive later. So AM keeps the data dependency but leaves out the time the result takes to become available. This is a simulation limitation.
+
+So what is the effect? Our synthetic kernel runs only dependent WMMAs, so nothing hides the gap. The measured 11 cycles times the number of dependent transitions gives 17,556 cycles, about 94 percent of the 18,729-cycle difference.
+
+[slide: 6. HBM Utilization: How Read Traffic Is Generated]
+Now HBM utilization: how much of the memory bandwidth did the kernel use? Utilization is the achieved bandwidth divided by the peak and times 100. The achieved bandwidth is the bytes read plus the bytes written, divided by the kernel running time, and the peak here is 8,192 gigabytes per second. For example, moving one megabyte in one microsecond is 1,000 gigabytes per second, about 12 percent of the peak bandwidth.
+
+So the percentage depends on two things: how many bytes are counted, and how long the kernel ran. This slide is about the bytes read.
+
+Each platform counts at a different point and in different units, listed on the right, so we compare bytes.
+
+From the example kernel's kernel arguments, it needs 11.80 megabytes of input: the grey part of each bar, the same everywhere, because it's the same kernel. Now look at what they count. AM and AM+Compass are effectively the same, about 13.4 megabytes. GIST counts noticeably more, 14.95. And all three count more than the kernel needs. So where does the extra traffic come from?
+
+In GIST, from repeated fetches. Picture two requests for the same cache line arriving close together. The first misses, so a fetch goes out to memory. Before that data comes back, the second request arrives, and the line still isn't there, so it misses too. If the cache doesn't merge it with the fetch already in flight, a second fetch goes out, and the same line is read twice. The counts show these repeated fetches.
+
+In AM and AM+Compass, the extra comes from fill reads. The kernel writes only part of some cache lines that aren't in L2. AM then first reads the whole line from memory, and puts the new bytes into it, so L2 holds a complete line. The kernel never asked for that data as input, but it's still memory traffic.
+
+[slide: 7. HBM Utilization: When Written Data Leaves L2]
+Now writes: when does written data actually leave L2?
+
+First, what happens when a write reaches L2. In the GIST configuration we studied, it's passed on to memory right away. In AM and AM+Compass, the new data can stay in L2, and the line is marked dirty. A dirty line holds data that was changed in the cache but hasn't been written to memory yet. A clean line has nothing waiting to be written. So every dirty line has to be written back at some point: during the kernel, or by the cache release after it.
+
+A little about L2. In our one-XCC setup, it has 48 megabytes, split into 12,288 sets of 16 ways. Each line belongs to one set, and can sit in any of its 16 ways.
+
+When a new line comes into a full set, an existing line has to make room. That's eviction, and the line chosen is the victim. In our AM configuration, a dirty line can't be a victim until its data has been written back. So if a set filled up with dirty lines, new data would have to wait. To avoid that, AM writes back some older dirty lines ahead of time. In AM's L2 model, this rule lives in a function called check_watermark. Each time L2 handles a request, it asks that function whether to write back a line. The function looks at the oldest dirty line in the set and counts how many older lines are safe to replace, meaning clean or empty. If there are already enough of them, it does nothing, because the set already has room. If there are nine or fewer, it picks that dirty line, and L2 writes it back
+
+The picture shows one set, newest line on the left. AM takes the oldest dirty line that isn't in use, the yellow one, and counts the reusable lines older than it. If there are nine or fewer, it writes that line back. Nine is a configured threshold. In the simple case shown, that happens once the line reaches about the seventh position. And it isn't an eviction: the data goes to memory, and a clean copy stays in L2.
+
+Now the measurements. At 1K the kernel writes 12.19 megabytes, far less than L2's 48, yet about 3 percent leaves during the kernel. That's because the rule works per set and by recency, not on how full the whole cache is. Each set sees about 7.6 lines on average, so some dirty lines do get enough newer lines ahead of them. The average alone doesn't predict the exact 3 percent, but replaying the logged requests through the rule reproduces every early write-back. At 2K and 16K, each set sees many more lines, so far more dirty lines qualify: 53 and 95 percent.
+
+So AM's per-set rule explains why written data leaves L2 long before the cache is full.
+
+[slide: 8. HBM Utilization: Where and When Traffic Is Counted]
+Next: where each platform counts traffic, because that decides which bytes end up in the utilization.
+
+The top row is one reference path: from L2, through its memory interface, the Data Fabric and the memory controller, to DRAM. Each row below shows one platform, and the yellow box is where it counts memory traffics.
+
+GIST counts on the way out: when L2 sends a request through its memory interface.
+
+AM counts much later: when its memory-lane model issues the DRAM column command. But AM acknowledges a write earlier, as soon as its Data Fabric accepts it. Those are two different events, so a write can be acknowledged long before it's counted.
+
+AM+Compass counts on the way back. AM's interface to Compass updates its counter when Compass returns the read data or the write response, and that counter are used for caculating HBM utilization. Compass also keeps its own, more detailed statistics, the dashed boxes, at its gasket link, fabric and memory controllers. They describe other points in the memory system and aren't used for the percentage. The total number from Compass will be consistent with AM. And a write response is Compass's answer to the write; on its own, it doesn't prove the data has finished writing into HBM.
+
+Now the consequence. GIST and AM+Compass both count 12.19 megabytes written; AM counts 5.89, less than half. That follows from AM's two events. Because AM acknowledges writes at its fabric, the release after the kernel can complete, and the replay can stop, while many writes are still on their way to the DRAM command. AM's running time ends at the end-of-pipe event; its counters keep collecting until the replay stops; and at that point 6.30 megabytes still haven't reached the counting point. They aren't lost; they just weren't counted. In AM+Compass, the release waits for every write response, the event it counts, so all 12.19 megabytes are counted.
+
+[slide: 9. XDL Utilization: Quantities, Windows and Fields]
+The last metric is XDL utilization: how busy was the matrix hardware? The definition is in the banner: XDL busy cycles divided by measured GPU cycles, times 100 to make it a percentage. For example, if an XDL is busy for 50 cycles out of 100, its utilization is 50 percent.
+
+With one-XCC we have 128 XDLs, one per SIMD, and they don't all do the same work. So we have to decide whose busy cycles we count, and over which cycles we measure. Different choices give different numbers, and that's why there are so many XDL fields.
+
+The diagram is real data from GIST. Time runs from left to right, in GPU cycles. Each row is one real XDL; we show six of the 128. Green marks when that XDL was busy; the darker the green the more heavy the load is during that slice of time. In this kernel: 52 of them were busy for 4,096 cycles, and 76 for 2,048.
+
+First, the numerator: whose busy cycles. A1 is the busiest XDL: 4,096 cycles. A2 is the average over all 128 XDLs, which is 2,880. It tells you how much of the whole matrix hardware was used. A3 is the average over only the XDLs that did some work. Here every XDL worked, so A3 is also 2,880. In a kernel where some XDLs sit idle, A3 is higher than A2.
+
+Next, the denominator: which cycles. These are the bars above the rows. B1, the top bar, is it the kerenel dispace cycle: for GIST, the wave span plus its fixed 1,100 cycles. B2 runs from the first busy cycle of any XDL to the last one. B3 is steady state, and the platforms do it differently.
+
+For AM's version you need one more idea: a group. AM doesn't record the exact cycle when each busy cycle happens. It adds up its counters and writes them out once every 500 cycles. Each of those 500-cycle pieces is one group; the strip of boxes shows them for AM's own run of this kernel. AM's B3 drops the first and the last group, leaving 21 groups, 10,500 cycles, and it counts only the busy cycles inside them. That's A3 prime: 2,794 cycles.
+
+GIST does steady state one XDL at a time. The thin orange line under each row is that XDL's own window, w, from its own first busy cycle to its own last one. The w column gives its length in cycles, around 10,000 to 12,000 here.
+
+Now the table. Every field is one numerator divided by one denominator. GIST prints percentages, so its formulas multiply by 100; AM and AM+Compass print fractions, so theirs don't. The last column is what each platform actually reported for this kernel.
+
+So the same name doesn't mean the same metric. GIST's and AM's E2E agree only when every XDL does the same work, and their F2L only when every XDL is active. The steady states shouldn't be compared across platforms at all. We checked every formula against the raw counters, and each one reproduces the reported value. The rule is simple: pick the metric by the question you're asking, and compare like with like.
+
+[slide: 10. Conclusion and Future Directions]
+So, our conclusions. For each metric, which platform should we trust most to reflect the real hardware? These are expectations from what each platform models; silicon will confirm them.
+
+For kernel running time, it depends on the kernel. For compute-bound kernels, GIST: it runs the real graphics design, including waits that AM leaves out, like the dependent-WMMA gap. For memory-bound kernels, AM+Compass: its memory latency changes with load, while GIST's memory is a fixed delay.
+
+For HBM utilization, AM+Compass. It has the most detailed memory system, and it counted all of the written data. Just compare it over an aligned window, not by its native percentage.
+
+For XDL utilization, GIST. Its busy cycles come straight from the XDL pipeline in the RTL, and its running time includes the real dependency waits. AM counts the same work, but runs dependent matrix chains too quickly, so its utilization reads high.
+
+Our future work has two parts. First, go wider and deeper across the platforms: more operation types, and models that explain and predict how the platforms relate, like our latency equation and dependency analysis, but far more complete. Second, connect the platforms to silicon: build a model that predicts, from the data we already have, what the real ASIC will show; and when silicon arrives, validate those predictions and refine the model. That's the value of shift-left: knowing what to expect before the hardware exists.
+
+[slide: 11. Thank You — Questions?]
+That concludes my presentation. Thank you for your time. I'm happy to take any questions.

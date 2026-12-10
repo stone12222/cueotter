@@ -1,0 +1,8 @@
+[slide: Opening · 开场]
+Good morning, everyone. Today, I will walk you through our research. Let us start with a simple question.
+
+[slide: The idea · 核心想法]
+What if our tools could follow our pace? We built a system that listens, understands, and moves with you. You can pause here and take your time.
+
+[slide: Thank you · 结束]
+The best technology gives us room to be human. Thank you for listening.
