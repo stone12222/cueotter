@@ -34,9 +34,9 @@ export class LocalSpeechService {
   newUtterance(preRoll = []) {
     return { id: `local:${this.generation}:${++this.sequence}`, chunks: preRoll, total: preRoll.reduce((n, c) => n + c.length, 0), voiced: false, silence: 0, lastSent: 0 };
   }
-  setVocabulary(text) {
-    const terms = text.match(/\b(?:[A-Z]{2,}[A-Za-z0-9]*|[A-Z][a-z]+[A-Z][A-Za-z]*)(?:[+_-][A-Za-z0-9]+)*/g) || [];
-    this.vocabulary = [...new Set(terms)].slice(0, 40).join(', ').slice(0, 700);
+  setVocabulary(text, customTerms = []) {
+    const terms = text.match(/\b[A-Z][A-Za-z0-9]*(?:[+_-][A-Za-z0-9]+)*|\p{Script=Han}+/gu) || [];
+    this.vocabulary = [...new Set([...customTerms, ...terms])].slice(0, 40).join(', ').slice(0, 700);
   }
   resetPosition(muted = false) {
     this.positionVersion++;

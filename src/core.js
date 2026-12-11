@@ -43,7 +43,30 @@ export function splitSentences(text) {
   return sentences;
 }
 
-export function parseScript(source, customMarker = '') {
+export function parsePronunciations(source = '') {
+  if (typeof source !== 'string' || source.length > 8000) throw new Error('人名与术语读法请控制在 8000 字符以内。');
+  const aliases = new Map();
+  for (const line of source.split(/\r?\n/).map(line => line.trim()).filter(Boolean)) {
+    const parts = line.split('=');
+    if (parts.length !== 2) throw new Error('读法格式：稿中写法 = 读法 | 常见误识别，每行一条。');
+    const label = parts[0].trim();
+    const canonicalWords = tokenize(label).map(unit => unit.key);
+    const key = `term:${canonicalWords.join('_')}`;
+    const forms = [label, ...parts[1].split('|').map(form => form.trim())];
+    if (!canonicalWords.length || forms.some(form => !tokenize(form).length)) throw new Error('读法的两边都需要填写文字。');
+    for (const form of forms) {
+      const words = tokenize(form).map(unit => unit.key);
+      const signature = JSON.stringify(words);
+      if (aliases.has(signature) && aliases.get(signature).key !== key) throw new Error(`「${form}」对应了多个词，请为不同人名使用不同读法。`);
+      aliases.set(signature, { words, key, label, canonicalWords });
+    }
+  }
+  if (aliases.size > 200) throw new Error('人名与术语读法过多，请控制在 200 种写法以内。');
+  return [...aliases.values()].sort((a, b) => b.words.length - a.words.length);
+}
+
+export function parseScript(source, customMarker = '', pronunciationText = '') {
+  const pronunciations = parsePronunciations(pronunciationText);
   if (typeof source !== 'string') throw new Error('稿子必须是文本。');
   if (source.length > 2_000_000) throw new Error('稿子太长了，请使用小于 2 MB 的 TXT 文件。');
   const marker = customMarker.trim();
@@ -74,12 +97,12 @@ export function parseScript(source, customMarker = '') {
       return sentence;
     });
     return {
-      matching: matchingUnits(sentences.flatMap(sentence => sentence.units)),
+      matching: matchingUnits(sentences.flatMap(sentence => sentence.units), pronunciations),
       title: section.title || `Slide ${String(index + 1).padStart(2, '0')}`,
       sentences, units: sentences.flatMap(sentence => sentence.units), total: offset,
     };
   });
-  return { slides, total: slides.reduce((sum, slide) => sum + slide.total, 0) };
+  return { slides, pronunciations, total: slides.reduce((sum, slide) => sum + slide.total, 0) };
 }
 
 function editDistance(a, b) {
@@ -96,7 +119,7 @@ function editDistance(a, b) {
 
 function similarity(a, b) {
   if (a === b) return 1;
-  if (a.startsWith('num:') || b.startsWith('num:')) return 0;
+  if (a.startsWith('num:') || b.startsWith('num:') || a.startsWith('term:') || b.startsWith('term:')) return 0;
   if (a.length < 4 || b.length < 4 || Math.max(a.length, b.length) > 48) return 0;
   if (Math.abs(a.length - b.length) > 2) return 0;
   return 1 - editDistance(a, b) / Math.max(a.length, b.length) >= 0.8 ? 0.7 : 0;
@@ -227,7 +250,7 @@ export class Follower {
     const reference = this.slide.matching;
     const anchorIndex = reference.findIndex(unit => unit.end > utterance.anchor);
     const matchAnchor = anchorIndex < 0 ? reference.length : anchorIndex;
-    const tokens = matchingUnits(tokenize(text)).map(unit => unit.key);
+    const tokens = matchingUnits(tokenize(text), this.script.pronunciations).map(unit => unit.key);
     if (this.sentenceIndex !== utterance.recoverySentence) {
       utterance.recoveryEnd = utterance.nextRecoveryEnd ?? utterance.recoveryEnd;
       utterance.recoverySentence = this.sentenceIndex;

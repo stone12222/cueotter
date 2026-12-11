@@ -88,3 +88,13 @@ test('stopping speech at a rolling window boundary still confirms the final word
  assert.equal(jobs.length,count);
  service.stop();
 });
+
+test('vocabulary includes title-case names, Chinese names and explicit pronunciations within limit', () => {
+ const service=new LocalSpeechService();
+ service.setVocabulary('My name is 李瑶 and I work with Nguyen on AM+Compass.', ['李瑶','Li Yao','Lee Yao']);
+ for(const term of ['李瑶','Li Yao','Lee Yao','Nguyen','AM+Compass']) assert.ok(service.vocabulary.includes(term),term);
+ service.setVocabulary('Next sentence.');
+ assert.ok(!service.vocabulary.includes('李瑶'));
+ service.setVocabulary('Example.',Array(100).fill('Name'.repeat(50)));
+ assert.ok(service.vocabulary.length<=700);
+});

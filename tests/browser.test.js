@@ -343,6 +343,26 @@ test('browser end-to-end', async t => {
       assert.equal(await page.locator('#completion').isVisible(), false);
       await context.close();
     });
+    await t.test('custom names save with the script, validate conflicts, and follow configured pronunciations', async () => {
+      const {page,context}=await fresh();
+      await page.locator('#edit-script').click();
+      await page.locator('#script-editor').fill('My name is 李瑶. Welcome everyone.');
+      await page.locator('.pronunciation-settings summary').click();
+      await page.locator('#pronunciations').fill('李瑶 = Lee Yao | Liyao');
+      await page.locator('#apply-script').click();
+      await page.reload();
+      await page.locator('#start-button').click();
+      await emit(page,'my name is lee yao',true);
+      assert.equal(await current(page),'Welcome');
+      await page.locator('#edit-script').click();
+      assert.equal(await page.locator('#pronunciations').inputValue(),'李瑶 = Lee Yao | Liyao');
+      await page.locator('.pronunciation-settings summary').click();
+      await page.locator('#pronunciations').fill('李瑶 = Lee\n李杨 = Lee');
+      await page.locator('#apply-script').click();
+      assert.equal(await page.locator('#editor-dialog').isVisible(),true);
+      assert.match(await page.locator('#editor-error').textContent(),/对应了多个词/);
+      await context.close();
+    });
     await t.test('no unexpected browser JavaScript errors', () => assert.deepEqual(errors, []));
   } finally { await browser.close(); }
 });

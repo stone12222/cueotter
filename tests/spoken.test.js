@@ -90,3 +90,34 @@ test('ASR can mix acronym letters and letter names in the same result', () => {
 test('letter names in numeric suffixes and notations', () => {
  for(const [reference,spoken] of [['16K','sixteen kay'],['AM+Compass','ay em plus compass'],['T_0','tee zero'],['A1','ay one']]) assert.deepEqual(keys(reference),keys(spoken));
 });
+
+test('custom names match Chinese script, joined spelling and configured ASR mistakes at original offsets', () => {
+ for (const spoken of ['Li Yao', 'Lee Yao', 'Liyao', '李瑶']) {
+  const script=parseScript('My name is 李瑶. Welcome everyone.', '', '李瑶 = Li Yao | Lee Yao | Liyao');
+  const f=new Follower(script,{natural:true});
+  f.hear('my name is '+spoken,{id:1,final:true});
+  assert.equal(f.sentenceIndex,1,spoken);
+  assert.equal(f.wordIndex,0);
+  assert.equal(script.slides[0].sentences[0].text,'My name is 李瑶.');
+ }
+});
+test('custom names stay distinct and repeated occurrences are not collapsed', () => {
+ const script=parseScript('李瑶 meets 张伟, then 李瑶 greets 张伟.', '', '李瑶 = Lee Yao\n张伟 = Zhang Wei');
+ const f=new Follower(script,{natural:true});
+ f.hear('lee yao meets zhang wei',{id:1,final:true});
+ assert.equal(f.complete,false);
+ assert.equal(f.cursor,5);
+ f.hear('then lee yao greets zhang wei',{id:2,final:true});
+ assert.equal(f.complete,true);
+});
+test('longest custom name wins and unrelated names cannot fuzzy match', () => {
+ const f=new Follower(parseScript('Li Yao speaks.', '', 'Li = Lee\nLi Yao = Lee Yao\nLi Yang = Lee Yang'));
+ f.hear('lee yang',{id:1,final:true});
+ assert.equal(f.cursor,0);
+ f.hear('lee yao',{id:2,final:true});
+ assert.equal(f.cursor,2);
+});
+test('malformed and conflicting pronunciations fail with actionable validation', () => {
+ for(const input of ['no mapping','李瑶 = ',' = Lee Yao','李瑶 = Lee |','李瑶 = Lee\n李杨 = Lee']) assert.throws(()=>parseScript('Hello.', '', input));
+ assert.throws(()=>parseScript('Hello.', '', 'x'.repeat(8001)));
+});

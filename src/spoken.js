@@ -127,9 +127,15 @@ function numericPhrase(units, index) {
   return { end, key: `num:${Number(value.toPrecision(14))}` };
 }
 
-export function matchingUnits(units) {
+export function matchingUnits(units, customAliases = []) {
   const output = [];
   for (let index = 0; index < units.length;) {
+    const custom = customAliases.find(alias => alias.words.every((word, offset) => units[index + offset]?.key === word));
+    if (custom) {
+      index += custom.words.length;
+      output.push({ key: custom.key, end: index });
+      continue;
+    }
     const alias = spokenAlias(units, index);
     if (alias) {
       const end = index + alias.words.length;

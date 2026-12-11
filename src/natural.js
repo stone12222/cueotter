@@ -27,7 +27,7 @@ for (const group of [
 }
 
 export function keyword(key) {
-  if (key.startsWith('num:')) return key;
+  if (key.startsWith('num:') || key.startsWith('term:')) return key;
   if (key === 'am') return key; // AM is an important platform name in this script.
   if (WEAK.has(key)) return null;
   if (FORMS.has(key)) return FORMS.get(key);

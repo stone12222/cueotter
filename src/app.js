@@ -17,16 +17,17 @@ The best technology gives us room to be human. Thank you for listening.`;
 let source = SAMPLE;
 let filename = '';
 let customMarker = '';
+let pronunciationText = '';
 let savedSettings = {};
 try {
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-  if (saved?.source && parseScript(saved.source, saved.marker)) {
-    source = saved.source; filename = saved.filename || ''; customMarker = saved.marker || '';
+  if (saved?.source && parseScript(saved.source, saved.marker, saved.pronunciations || '')) {
+    source = saved.source; filename = saved.filename || ''; customMarker = saved.marker || ''; pronunciationText = saved.pronunciations || '';
   }
   savedSettings = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {};
 } catch { /* Private browsing and older drafts may not be available. */ }
 
-let follower = new Follower(parseScript(source, customMarker), { natural: savedSettings.followMode !== 'literal' });
+let follower = new Follower(parseScript(source, customMarker, pronunciationText), { natural: savedSettings.followMode !== 'literal' });
 let running = false;
 let demoMode = false;
 let speechState = 'ready';
@@ -63,11 +64,18 @@ function handleSpeechError(message) {
     renderStatus();
 }
 function stopRecognition() { speech.stop(); localSpeech.stop(); }
+function updateSpeechVocabulary() {
+  const text = follower.sentence.text;
+  const words = tokenize(text).map(unit => unit.key);
+  const active = follower.script.pronunciations.filter(alias => words.some((_, index) =>
+    alias.canonicalWords.every((word, offset) => words[index + offset] === word)));
+  localSpeech.setVocabulary(text, active.flatMap(alias => [alias.label, alias.words.join(' ')]));
+}
 function startRecognition(muted = false) {
   if ($('engine').value.startsWith('local')) {
     if (localState !== 'ready') { handleSpeechError('本机识别正在准备，请稍后再开始，或选择浏览器识别。'); return; }
     localSpeech.mode = $('engine').value === 'local-accurate' ? 'accurate' : 'fast';
-    localSpeech.setVocabulary(follower.sentence.text);
+    updateSpeechVocabulary();
     if (localSpeech.active) {
       localSpeech.resetPosition(muted);
       speechState = 'listening';
@@ -154,7 +162,7 @@ function receiveSpeech(text, meta) {
   if (!running || transition || follower.complete) return;
   if (text.trim()) lastTranscript = text.trim();
   const result = follower.hear(text, meta);
-  localSpeech.setVocabulary(follower.sentence.text);
+  updateSpeechVocabulary();
   if (result.changed) unmatched = 0;
   else if (meta.final && text.trim() && !result.matches) unmatched++;
   render();
@@ -400,6 +408,7 @@ function openEditor() {
   $('apply-script').disabled = false;
   $('script-editor').value = source;
   $('custom-marker').value = customMarker;
+  $('pronunciations').value = pronunciationText;
   editorFileName = filename;
   $('editor-error').hidden = true;
   updateEditorStats();
@@ -468,6 +477,7 @@ $('help-button').addEventListener('click', () => { pause(); $('help-dialog').sho
 $('load-sample').addEventListener('click', () => { fileGeneration++; $('apply-script').disabled = false; $('script-editor').value = SAMPLE; editorFileName = ''; $('editor-error').hidden = true; updateEditorStats(); });
 $('script-editor').addEventListener('input', validateDraft);
 $('custom-marker').addEventListener('input', validateDraft);
+$('pronunciations').addEventListener('input', validateDraft);
 $('file-input').addEventListener('change', event => { importFile(event.target.files[0]); event.target.value = ''; });
 for (const type of ['dragenter', 'dragover']) $('drop-zone').addEventListener(type, event => { event.preventDefault(); $('drop-zone').classList.add('drag-over'); });
 for (const type of ['dragleave', 'drop']) $('drop-zone').addEventListener(type, event => { event.preventDefault(); $('drop-zone').classList.remove('drag-over'); });
@@ -476,15 +486,16 @@ $('apply-script').addEventListener('click', () => {
   try {
     const text = $('script-editor').value;
     const marker = $('custom-marker').value.trim();
-    const parsed = parseScript(text, marker);
+    const draftPronunciations = $('pronunciations').value.trim();
+    const parsed = parseScript(text, marker, draftPronunciations);
     pause(); demoMode = false; transition = null;
-    source = text; customMarker = marker; filename = editorFileName;
+    source = text; customMarker = marker; filename = editorFileName; pronunciationText = draftPronunciations;
     follower = new Follower(parsed, { natural: $('follow-mode').value === 'natural' });
     $('sentence').dataset.signature = ''; $('slide-list').replaceChildren();
     elapsedMs = 0; lastTranscript = ''; unmatched = 0; speechState = 'ready';
     const detectedLanguage = autoLanguage(parsed.slides.map(slide => slide.sentences.map(sentence => sentence.text).join(' ')).join(' '));
     if (!$('language').value.startsWith(detectedLanguage.slice(0, 2))) $('language').value = detectedLanguage;
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ source, marker, filename })); }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ source, marker, filename, pronunciations: pronunciationText })); }
     catch { toast('稿子已载入，但浏览器无法保存草稿。刷新前请保留原 TXT。'); }
     saveSettings();
     $('editor-dialog').close(); $('error-panel').hidden = true; render();
